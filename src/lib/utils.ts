@@ -30,14 +30,15 @@ export function invalidStrike(
   selectedPledge: string,
   weeks: string[] | undefined
 ) {
-  if (!reason || !/^-?[1-9]\d*$/.test(amount) || !selectedPledge || !weeks)
+  if (!reason || !/^-?[1-9]\d*$/.test(amount) || !selectedPledge || !weeks?.length)
     return true;
 
   const today = dayjs();
   const startDate = dayjs(weeks[0].split(' - ')[0]);
   const endDate = dayjs(weeks[weeks.length - 1].split(' - ')[1]);
 
-  return today.isBefore(startDate) || today.isAfter(endDate);
+  // Term labels are calendar dates; keep the entire final day available.
+  return today.isBefore(startDate, 'day') || today.isAfter(endDate, 'day');
 }
 
 export function addedToThisWeek(selectedWeek: string) {
