@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import dayjs from 'dayjs';
 
 // Exercise the history query without connecting to the production database.
 const source = readFileSync(new URL('../src/lib/strikes.ts', import.meta.url), 'utf8');
@@ -76,5 +77,40 @@ test('browser week boundaries include the last day across DST changes', () => {
   } finally {
     if (originalTimezone === undefined) delete process.env.TZ;
     else process.env.TZ = originalTimezone;
+  }
+});
+
+const utilsExports = {};
+vm.runInNewContext(ts.transpileModule(
+  readFileSync(new URL('../src/lib/utils.ts', import.meta.url), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+).outputText, {
+  exports: utilsExports,
+  require: (name) => {
+    assert.equal(name, 'dayjs');
+    return { default: dayjs };
+  },
+});
+
+test('strike additions, removals, and edits stay enabled through the final calendar day', (t) => {
+  const weeks = ['9/28/26 - 10/04/26', '11/30/26 - 12/04/26'];
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 4, 0, 0, 0) });
+
+  for (const hour of [0, 12, 23]) {
+    t.mock.timers.setTime(new Date(2026, 11, 4, hour, 59, 59, 999).getTime());
+    for (const amount of ['1', '-1']) {
+      assert.equal(utilsExports.invalidStrike('Valid reason', amount, 'pledge-id', weeks), false);
+    }
+  }
+
+  for (const outsideTerm of [new Date(2026, 8, 27, 23, 59, 59, 999), new Date(2026, 11, 5)]) {
+    t.mock.timers.setTime(outsideTerm.getTime());
+    assert.equal(utilsExports.invalidStrike('Valid reason', '1', 'pledge-id', weeks), true);
+  }
+});
+
+test('strike validation safely disables actions while weeks are unavailable', () => {
+  for (const weeks of [undefined, []]) {
+    assert.equal(utilsExports.invalidStrike('Valid reason', '1', 'pledge-id', weeks), true);
   }
 });
